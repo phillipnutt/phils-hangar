@@ -30,10 +30,11 @@ it hasn't had much real play yet. Back up your saves. The design is in [DESIGN.m
   farther away it landed) or **Sell for scrap** (half of what it's worth where it landed). Cancel leaves it where it
   is.
 - **Stage recovery.** Stages that fall out of range come home on their own if they would land safely, on
-  parachutes or with a landing burn: to the parts bin, or to the hangar if it's the ship itself. Landing between 6
-  and 12 m/s breaks off outer parts; faster than that, the stage is lost. The VAB shows each dropping piece's
-  landing speed while you design it, and in flight each stage says as it drops whether it will come home. It works
-  while you watch from the Space Center or the Tracking Station too.
+  parachutes or with a landing burn: to the parts bin, or to the hangar if it's the ship itself. Parachutes need a
+  probe core or a kerbal aboard to open them. Landing between 6 and 12 m/s breaks off outer parts; faster than that,
+  the stage is lost. The VAB shows each dropping piece's landing speed while you design it, and in flight each stage
+  says as it drops whether it will come home. It works while you watch from the Space Center or the Tracking Station
+  too.
 - **A parts bin.** Loose parts, from ships you take apart, launchers that come home, and anything else that comes
   home without its ship, kept as a count of each kind of part. They're refurbished (and emptied of fuel) as they go
   in, so new builds use them in place of new parts at no cost but their fuel and assembly, and the Build panel lists

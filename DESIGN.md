@@ -49,6 +49,11 @@ booster under a newly built payload.
    - **Stage recovery uses StageRecovery's rules and limits,** so it feels the same: parachute drag and
      mass give the landing speed, with full value under 6 m/s and nothing over 12 m/s. A powered landing
      needs fuel with a 1.5× margin. Very fast stages get a burn-up check.
+   - **Parachutes need a probe core or a kerbal aboard to open them** (S44, Phil 2026-11-29: "chutes need a
+     probecore"). A probe core is any part with ModuleCommand and minimumCrew 0, so ReStock+'s Experiment Return
+     Unit counts. No signal or charge check, the same as landing burns (which need a Pilot or a SAS part). A chute
+     stage with neither falls with its chutes packed, so it's lost, and the forecast and the VAB's landing check say
+     why: "no probe core or crew to open them".
    - **Stages are measured while still close by,** which avoids StageRecovery's TweakScale bug.
    - **The VAB shows whether a stage will come home,** and at what speed, while you design it.
    - **Switch-over:** while StageRecovery is installed, the suite leaves stage recovery to it, so the two

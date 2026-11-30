@@ -8,6 +8,14 @@
 - **A new toolbar icon, in the look Phil's mods share:** a small rocket-shaped P and an orange hangar with an arched roof,
   in place of the old hangar outline.
 
+From Phil's play (2026-11-29):
+- **Parachutes need a probe core or a kerbal aboard to open them.** A stage that falls out of range comes home on its
+  chutes only if it carries a probe core (any part that commands the ship with no crew, such as ReStock+'s Experiment
+  Return Unit) or a kerbal. Without one its chutes stay packed and it's lost, and the forecast as it drops and the VAB's
+  landing check say why: "no probe core or crew to open them". Landing burns are unchanged (a pilot or a SAS part).
+- **The Build panel keeps one size.** Its parts list and its landing check each have a fixed height and scroll, so a big
+  ship no longer makes the panel fill the screen. The bottom-right corner still drags the list taller.
+
 From Phil's play (2026-11-24):
 - **Assembly costs 5% of a part's price.** Putting a part on a ship costs 5% of its price (fuel not counted), for new
   parts and parts from the parts bin. Parts already on a hangar ship are already assembled, so they don't pay it

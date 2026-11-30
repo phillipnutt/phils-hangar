@@ -97,5 +97,9 @@ namespace PhilsReusabilitySuite
         /// <summary>Starts the in-game check that a part keeps its setup's price through launch, hangar and bin (S33, test harness only).</summary>
         [KSPEvent(guiActive = false, guiActiveEditor = false)]
         public void PRSSelfTestS33() { SelfTestS33.Begin(); }
+
+        /// <summary>Starts the in-game check that chute stages need a probe core or crew (S44) and the Build panel keeps one size (S45) (test harness only).</summary>
+        [KSPEvent(guiActive = false, guiActiveEditor = false)]
+        public void PRSSelfTestS44() { SelfTestS44.Begin(); }
     }
 }

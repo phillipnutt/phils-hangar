@@ -26,10 +26,45 @@ namespace PhilsReusabilitySuite
 
         public sealed class Profile
         {
-            public double CdA;
+            /// <summary>Drag area with every chute open, and with every chute still packed (how it falls when nothing
+            /// opens them: S44).</summary>
+            public double CdA, CdAShut;
             public int Chutes;
             public bool FromLiveParts;
         }
+
+        /// <summary>
+        /// A probe core: a part that commands the ship with nobody aboard (ModuleCommand needing no crew), so ReStock+'s
+        /// Experiment Return Unit counts too (S44).
+        /// </summary>
+        public static bool IsProbeCore(Part p)
+        {
+            ModuleCommand mc = p != null ? p.FindModuleImplementing<ModuleCommand>() : null;
+            return mc != null && mc.minimumCrew == 0;
+        }
+
+        /// <summary>
+        /// S44 (Phil, 2026-11-29: "chutes need a probecore"): a falling piece's parachutes open only if a probe core or a
+        /// kerbal is aboard to open them. Nothing about signal or charge, as with landing burns. Without one they stay packed.
+        /// </summary>
+        public static bool CanOpenChutes(ProtoVessel pv) =>
+            pv.protoPartSnapshots.Any(ps => ps.protoModuleCrew.Count > 0 || IsProbeCore(ps.partInfo?.partPrefab));
+
+        public static bool CanOpenChutes(Vessel v) => v.parts.Any(p => p.protoModuleCrew.Count > 0 || IsProbeCore(p));
+
+        /// <summary>In the VAB a piece's crew is who's assigned to its seats (KSP's crew manifest for the launch).</summary>
+        public static bool CanOpenChutesInEditor(List<Part> piece) => piece.Any(p => IsProbeCore(p) || AssignedCrew(p));
+
+        static bool AssignedCrew(Part p)
+        {
+            try { return ShipConstruction.ShipManifest?.GetPartCrewManifest(p.craftID)?.AnySeatTaken() == true; }
+            catch (Exception) { return false; }
+        }
+
+        /// <summary>What a piece's chutes do, for messages: "on 2 chutes", "with no chutes", or why they stay shut.</summary>
+        public const string ShutReason = "no probe core or crew to open them";
+        static string ChuteText(int chutes, bool shut) =>
+            chutes == 0 ? "with no chutes" : shut ? "with its chutes shut (" + ShutReason + ")" : "on " + chutes + (chutes == 1 ? " chute" : " chutes");
 
         /// <summary>What happened to the last stages handled (the self-test reads it).</summary>
         public readonly List<string> Outcomes = new List<string>();
@@ -118,13 +153,14 @@ namespace PhilsReusabilitySuite
                 // A single loose part with no engine, probe core or crew (a spent decoupler, a nose cone) isn't news.
                 if (v.parts.Count < 2 && !RecoveryValue.CanFly(v.parts.Select(p => p.partInfo.name)) && v.GetCrewCount() == 0) return;
                 double mass = v.parts.Sum(p => p.mass + p.GetResourceMass());
-                double vt = Landing.TerminalSpeed(mass, prof.CdA, v.mainBody.atmDensityASL);
-                string chutes = prof.Chutes + (prof.Chutes == 1 ? " chute" : " chutes");
+                bool shut = prof.Chutes > 0 && !CanOpenChutes(v);
+                double vt = Landing.TerminalSpeed(mass, shut ? prof.CdAShut : prof.CdA, v.mainBody.atmDensityASL);
+                string chutes = ChuteText(prof.Chutes, shut);
                 string what;
-                if (vt <= Landing.SafeSpeed) what = "will come home: about " + vt.ToString("0.0") + " m/s on " + chutes;
+                if (vt <= Landing.SafeSpeed) what = "will come home: about " + vt.ToString("0.0") + " m/s " + chutes;
                 else if (PoweredLanding(v.BackupVessel(), mass, vt, false)) what = "will come home with a landing burn";
-                else if (vt <= Landing.LostSpeed) what = "will come down hard (" + vt.ToString("0.0") + " m/s): it may lose outer parts";
-                else what = "won't survive the landing: " + Math.Round(vt) + " m/s" + (prof.Chutes == 0 ? " with no chutes" : " on " + chutes);
+                else if (vt <= Landing.LostSpeed) what = "will come down hard (" + vt.ToString("0.0") + " m/s" + (shut ? " " + chutes : "") + "): it may lose outer parts";
+                else what = "won't survive the landing: " + Math.Round(vt) + " m/s " + chutes;
                 pendingForecasts[v.persistentId] = PieceName(v) + " " + what + ".";
                 if (!forecastQueued) { forecastQueued = true; StartCoroutine(PostForecasts()); }
             }
@@ -176,7 +212,7 @@ namespace PhilsReusabilitySuite
         public static Profile Measure(List<Part> parts)
         {
             var prof = new Profile { FromLiveParts = true };
-            double realChute = 0, stock = 0;
+            double realChute = 0, stock = 0, shut = 0;
             RefreshDrag(parts);
             foreach (Part p in parts)
             {
@@ -186,12 +222,17 @@ namespace PhilsReusabilitySuite
                     var n = new ConfigNode();
                     rc.Save(n);
                     foreach (ConfigNode chute in n.GetNodes("PARACHUTE")) { realChute += RealChuteArea(chute); prof.Chutes++; }
+                    int none = 0;
+                    StockDrag(p, ref none, out double packed);
+                    shut += packed;
                     continue;
                 }
-                stock += StockDrag(p, ref prof.Chutes);
+                stock += StockDrag(p, ref prof.Chutes, out double closed);
+                shut += closed;
             }
             // As StageRecovery does: with RealChute on board, its canopies decide the landing.
             prof.CdA = realChute > 0 ? realChute : stock;
+            prof.CdAShut = shut;
             return prof;
         }
 
@@ -208,10 +249,11 @@ namespace PhilsReusabilitySuite
             foreach (Part p in live) p.DragCubes.SetPartOcclusion();
         }
 
-        /// <summary>A part's drag at a gentle fall (Mach 0.03), with a stock parachute counted as open. The part's
-        /// drag state is put back afterwards, so nothing about the real part changes.</summary>
-        static double StockDrag(Part p, ref int chutes)
+        /// <summary>A part's drag at a gentle fall (Mach 0.03), with a stock parachute counted as open, and (shut) with it
+        /// packed. The part's drag state is put back afterwards, so nothing about the real part changes.</summary>
+        static double StockDrag(Part p, ref int chutes, out double shut)
         {
+            shut = 0;
             DragCubeList dc = p.DragCubes;
             if (dc == null || dc.None || dc.Cubes.Count == 0) return 0;
             bool chute = p.FindModuleImplementing<ModuleParachute>() != null && dc.Cubes.Any(c => c.Name == "DEPLOYED");
@@ -220,21 +262,19 @@ namespace PhilsReusabilitySuite
             Quaternion savedRotation = dc.DragVectorRotation;
             try
             {
-                if (chute)
-                {
-                    chutes++;
-                    foreach (DragCube c in dc.Cubes) dc.SetCubeWeight(c.Name, c.Name == "DEPLOYED" ? 1 : 0);
-                    // An open canopy isn't hidden behind the part it sits on, and faces the airflow.
-                    dc.SetOcclusionMultiplier(0);
-                    Quaternion rot = Quaternion.LookRotation(Vector3d.up);
-                    try { if (p.partTransform != null) rot = Quaternion.LookRotation(p.partTransform.InverseTransformDirection(Vector3d.up)); } catch { }
-                    dc.SetDragVectorRotation(rot);
-                }
-                dc.ForceUpdate(false, true);
-                dc.SetDragWeights();
-                dc.SetPartOcclusion();
-                dc.SetDrag(Vector3.up, 0.03f);
-                return dc.AreaDrag * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
+                // Packed: a chute that's already open (or cut) is counted as it was packed.
+                if (chute && dc.Cubes.Any(c => c.Name == "PACKED"))
+                    foreach (DragCube c in dc.Cubes) dc.SetCubeWeight(c.Name, c.Name == "PACKED" ? 1 : 0);
+                shut = AreaDrag(dc);
+                if (!chute) return shut;
+                chutes++;
+                foreach (DragCube c in dc.Cubes) dc.SetCubeWeight(c.Name, c.Name == "DEPLOYED" ? 1 : 0);
+                // An open canopy isn't hidden behind the part it sits on, and faces the airflow.
+                dc.SetOcclusionMultiplier(0);
+                Quaternion rot = Quaternion.LookRotation(Vector3d.up);
+                try { if (p.partTransform != null) rot = Quaternion.LookRotation(p.partTransform.InverseTransformDirection(Vector3d.up)); } catch { }
+                dc.SetDragVectorRotation(rot);
+                return AreaDrag(dc);
             }
             finally
             {
@@ -245,6 +285,16 @@ namespace PhilsReusabilitySuite
                 dc.SetDragWeights();
                 dc.SetPartOcclusion();
             }
+        }
+
+        /// <summary>The part's drag area with its cube weights as they're set now.</summary>
+        static double AreaDrag(DragCubeList dc)
+        {
+            dc.ForceUpdate(false, true);
+            dc.SetDragWeights();
+            dc.SetPartOcclusion();
+            dc.SetDrag(Vector3.up, 0.03f);
+            return dc.AreaDrag * PhysicsGlobals.DragCubeMultiplier * PhysicsGlobals.DragMultiplier;
         }
 
         static Dictionary<string, double> materials;
@@ -312,9 +362,11 @@ namespace PhilsReusabilitySuite
                 foreach (ProtoPartResourceSnapshot r in ps.resources) mass += r.amount * (r.definition != null ? r.definition.density : 0);
             }
             Profile prof = measured.TryGetValue(v.persistentId, out Profile m) ? m : FromPrefabs(pv);
-            double vt = Landing.TerminalSpeed(mass, prof.CdA, home.atmDensityASL);
+            // S44: with no probe core or kerbal aboard, its chutes stay packed.
+            bool shut = prof.Chutes > 0 && !CanOpenChutes(pv);
+            double vt = Landing.TerminalSpeed(mass, shut ? prof.CdAShut : prof.CdA, home.atmDensityASL);
             double landing = vt;
-            string how = prof.Chutes > 0 ? "on " + prof.Chutes + (prof.Chutes == 1 ? " chute" : " chutes") : "";
+            string how = prof.Chutes > 0 ? ChuteText(prof.Chutes, shut) : "";
 
             if (vt > Landing.SafeSpeed && TryPoweredLanding(pv, mass, vt))
             {
@@ -330,7 +382,7 @@ namespace PhilsReusabilitySuite
             }
             if (landing > Landing.LostSpeed)
             {
-                Lost(v, "hit the ground at " + Math.Round(landing) + " m/s. Nothing survives above " + Landing.LostSpeed + " m/s");
+                Lost(v, "hit the ground at " + Math.Round(landing) + " m/s" + (shut ? " " + how : "") + ". Nothing survives above " + Landing.LostSpeed + " m/s");
                 return;
             }
 
@@ -406,6 +458,8 @@ namespace PhilsReusabilitySuite
             public int Parts;
             public double Speed;
             public int Chutes;
+            /// <summary>It has chutes but no probe core or crew to open them (S44): Speed is its speed with them packed.</summary>
+            public bool ChutesShut;
             public bool CanBurn;
             /// <summary>Propellant (tonnes) it must keep for a landing burn, when it could make one.</summary>
             public double BurnPropellant;
@@ -440,9 +494,22 @@ namespace PhilsReusabilitySuite
             return tooWeak ? 0 : keep;
         }
 
+        /// <summary>How a piece in the VAB's landing check lands, in one line (the Build panel shows it; S44 says why chutes
+        /// stay shut). Its tone: 1 good, 0 warning, -1 lost.</summary>
+        public static string LandingLine(EditorPiece p, out int tone)
+        {
+            string how = ChuteText(p.Chutes, p.ChutesShut);
+            tone = p.Speed <= Landing.SafeSpeed ? 1 : p.Speed <= Landing.LostSpeed || (p.CanBurn && !p.TooWeakToBurn) ? 0 : -1;
+            if (p.Speed <= Landing.SafeSpeed) return "comes home: " + p.Speed.ToString("0.0") + " m/s " + how;
+            if (p.Speed <= Landing.LostSpeed) return "comes home hard: " + p.Speed.ToString("0.0") + " m/s " + how;
+            if (p.CanBurn && !p.TooWeakToBurn) return "lands with a burn if it keeps " + p.BurnPropellant.ToString("0.00") + " t of propellant (" + p.Speed.ToString("0") + " m/s without)";
+            if (p.CanBurn) return "lost: " + p.Speed.ToString("0") + " m/s " + how + "; its engines are too weak for a landing burn";
+            return "lost: " + p.Speed.ToString("0") + " m/s " + how;
+        }
+
         /// <summary>
         /// The VAB's landing check: the ship split at its decouplers, and for each piece that drops away, its
-        /// landing speed with every parachute open (counted empty of fuel, as a spent stage).
+        /// landing speed with every parachute open that a probe core or crew can open (counted empty of fuel, as a spent stage).
         /// </summary>
         public static List<EditorPiece> CheckEditorShip(ShipConstruct ship)
         {
@@ -460,16 +527,18 @@ namespace PhilsReusabilitySuite
                 Profile prof = MeasureAlone(piece);
                 // Empty of fuel, as a spent stage, but a heat shield keeps its ablator (it isn't burnt as fuel).
                 double mass = piece.Sum(p => p.mass + p.Resources.Cast<PartResource>().Where(r => r.resourceName == "Ablator").Sum(r => r.amount * r.info.density));
-                double vt = Landing.TerminalSpeed(mass, prof.CdA, rho);
+                bool shut = prof.Chutes > 0 && !CanOpenChutesInEditor(piece);
+                double cdA = shut ? prof.CdAShut : prof.CdA;
+                double vt = Landing.TerminalSpeed(mass, cdA, rho);
                 Part biggest = piece.OrderByDescending(p => p.mass).First();
                 bool canBurn = piece.Any(p => p.FindModuleImplementing<ModuleSAS>() != null)
                                && piece.SelectMany(p => p.FindModulesImplementing<ModuleEngines>()).Any(e => !e.propellants.Any(pr => pr.name == "SolidFuel"));
-                string key = string.Join(",", piece.Select(p => p.partInfo.name).OrderBy(n => n).ToArray()) + "|" + Math.Round(vt, 1);
+                string key = string.Join(",", piece.Select(p => p.partInfo.name).OrderBy(n => n).ToArray()) + "|" + Math.Round(vt, 1) + "|" + shut;
                 if (byKey.TryGetValue(key, out EditorPiece same)) { same.Count++; continue; }
-                var e2 = new EditorPiece { Label = "Stage with " + biggest.partInfo.title, Parts = piece.Count, Speed = vt, Chutes = prof.Chutes, CanBurn = canBurn, Names = piece.Select(p => p.partInfo.name).ToList() };
+                var e2 = new EditorPiece { Label = "Stage with " + biggest.partInfo.title, Parts = piece.Count, Speed = vt, Chutes = prof.Chutes, ChutesShut = shut, CanBurn = canBurn, Names = piece.Select(p => p.partInfo.name).ToList() };
                 if (canBurn && vt > Landing.SafeSpeed)
                 {
-                    e2.BurnPropellant = PropellantToKeep(piece, mass, prof.CdA, rho, out bool weak);
+                    e2.BurnPropellant = PropellantToKeep(piece, mass, cdA, rho, out bool weak);
                     e2.TooWeakToBurn = weak;
                 }
                 byKey[key] = e2;

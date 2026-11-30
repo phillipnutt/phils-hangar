@@ -79,6 +79,8 @@ namespace PhilsReusabilitySuite
             Part decoupler = v.parts.FirstOrDefault(p => p.FindModuleImplementing<ModuleDecouple>() != null && Subtree(p).Count < v.parts.Count && p.parent != null && (p.parent == pod || p.parent.parent == pod));
             Check(decoupler != null, "found the decoupler under the crew pod");
             if (decoupler == null) yield break;
+            // S44: the pod isn't a probe core, so its chute opens only with a kerbal aboard. Run this test with crew = true.
+            Check(pod.protoModuleCrew.Count > 0, "a kerbal is aboard the crew pod to open its chute (plan: crew = true)");
             var podPiece = v.parts.Where(p => !Subtree(decoupler).Contains(p) && !IsBooster(p)).ToList();
             Part chute = podPiece.FirstOrDefault(p => p.FindModuleImplementing<ModuleParachute>() != null);
             var weightsBefore = chute != null ? chute.DragCubes.Cubes.Select(c => c.Weight).ToList() : null;

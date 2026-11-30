@@ -368,7 +368,7 @@ namespace PhilsReusabilitySuite
         Rect rect = new Rect(0, 0, 600, 100);
         Vector2 scroll;
         /// <summary>The panel's width, and its list's height once dragged by the corner (Phil, S33: "the window should be
-        /// resizable so I can see it all"). Until then the list is as tall as its parts, as far as the screen allows.</summary>
+        /// resizable so I can see it all"). Until then the list has its fixed height (S45).</summary>
         float width = 600, listHeight = -1;
 
         static Core.Settings S => Suite.Settings;
@@ -385,7 +385,7 @@ namespace PhilsReusabilitySuite
             Refresh();
             Showing = true;
             rect.x = (Screen.width - rect.width) / 2;
-            rect.y = Mathf.Max(60, (Screen.height - 760) / 2);
+            rect.y = Mathf.Max(60, (Screen.height - 980) / 2);
         }
 
         public void Refresh()
@@ -431,26 +431,30 @@ namespace PhilsReusabilitySuite
         public bool Unfiled;
         public List<StageReturns.EditorPiece> Landings = new List<StageReturns.EditorPiece>();
 
+        /// <summary>
+        /// S45 (Phil, 2026-11-29: "big ships the window gets huge... lock the top and the bottom windows to a certain size
+        /// and then you just have to scroll"): the parts list and the landing check each have a fixed height and scroll, so
+        /// the panel is one size whatever the ship. On Phil's 2560 × 1440 screen it's about two-thirds of the height.
+        /// </summary>
+        const float ListFixed = 300, LandingFixed = 136;
+        Vector2 landingScroll;
+
         void DrawLandings()
         {
             if (Landings == null || Landings.Count == 0) return;
             GUILayout.Space(8);
-            GUILayout.Label("LANDING CHECK · pieces that drop off, empty, with every chute open", Look.Section);
+            GUILayout.Label("LANDING CHECK · pieces that drop off, empty, chutes open if a probe core or crew can open them", Look.Section);
+            landingScroll = GUILayout.BeginScrollView(landingScroll, GUILayout.Height(LandingFixed));
             // Each piece on two full-width lines, its name and then how it lands: side by side, wrapped text in one
             // column was cut off where it ran longer than the other.
             foreach (StageReturns.EditorPiece p in Landings)
             {
                 GUILayout.Label((p.Count > 1 ? p.Count + " × " : "") + p.Label + " <color=#7d88a3>(" + Suite.Parts(p.Parts) + ")</color>", Look.Meta);
-                string how = p.Chutes > 0 ? " on " + p.Chutes + (p.Chutes == 1 ? " chute" : " chutes") : " with no chutes";
-                if (p.Speed <= Core.Landing.SafeSpeed) GUILayout.Label("    comes home: " + p.Speed.ToString("0.0") + " m/s" + how, Look.MetaGood);
-                else if (p.Speed <= Core.Landing.LostSpeed) GUILayout.Label("    comes home hard: " + p.Speed.ToString("0.0") + " m/s" + how, Look.MetaWarn);
-                else if (p.CanBurn && !p.TooWeakToBurn)
-                    GUILayout.Label("    lands with a burn if it keeps " + p.BurnPropellant.ToString("0.00") + " t of propellant (" + p.Speed.ToString("0") + " m/s without)", Look.MetaWarn);
-                else if (p.CanBurn)
-                    GUILayout.Label("    lost: " + p.Speed.ToString("0") + " m/s" + how + "; its engines are too weak for a landing burn", Look.MetaBad);
-                else GUILayout.Label("    lost: " + p.Speed.ToString("0") + " m/s" + how, Look.MetaBad);
+                string line = StageReturns.LandingLine(p, out int tone);
+                GUILayout.Label("    " + line, tone > 0 ? Look.MetaGood : tone == 0 ? Look.MetaWarn : Look.MetaBad);
                 GUILayout.Space(2);
             }
+            GUILayout.EndScrollView();
         }
 
         /// <summary>Presses Build (or Update build) with the chosen pace. Returns false with Error set if it couldn't.</summary>
@@ -611,21 +615,16 @@ namespace PhilsReusabilitySuite
             GUI.DragWindow(new Rect(0, 0, 10000, 50));
         }
 
-        /// <summary>How tall the list is: what the player dragged it to, else tall enough for every part on it, as far as
-        /// the screen allows (the rest of the panel takes about 600 pixels).</summary>
-        float ListHeight()
+        /// <summary>How tall the list is: what the player dragged it to, else the fixed height (S45), less on a screen too
+        /// short for it (the rest of the panel takes about 560 pixels).</summary>
+        public float ListHeight()
         {
             if (listHeight > 0) return listHeight;
-            float want = 0;
-            foreach (QuoteLine line in Quote.Lines) want += 33 + 20 * LineRows(line);
-            return Mathf.Clamp(want, 60, Mathf.Max(120, Screen.height - 600 - Landings.Count * 44));
+            return Mathf.Min(ListFixed, Mathf.Max(120, Screen.height - 560 - (Landings.Count > 0 ? LandingFixed : 0)));
         }
 
-        /// <summary>The lines under a line's title: its note, and the parts it names.</summary>
-        static int LineRows(QuoteLine line) =>
-            line.Kind == OwnerKind.New ? Items(line).Count + 1
-            : line.Kind == OwnerKind.Bin ? Items(line).Count
-            : 1 + (line.LeftOut > 0 ? 1 : 0);
+        /// <summary>The panel's height on screen (the self-test checks it keeps one size).</summary>
+        public float WindowHeight => rect.height;
 
         /// <summary>The corner handle: dragging it makes the panel wider and its list taller (or narrower and shorter).</summary>
         void ResizeCorner()
