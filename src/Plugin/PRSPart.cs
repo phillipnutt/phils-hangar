@@ -101,5 +101,9 @@ namespace PhilsReusabilitySuite
         /// <summary>Starts the in-game check that chute stages need a probe core or crew (S44) and the Build panel keeps one size (S45) (test harness only).</summary>
         [KSPEvent(guiActive = false, guiActiveEditor = false)]
         public void PRSSelfTestS44() { SelfTestS44.Begin(); }
+
+        /// <summary>Starts the in-game check that the VAB's landing check says what flight does (S51) and landing burns need 3 legs (S52) (test harness only).</summary>
+        [KSPEvent(guiActive = false, guiActiveEditor = false)]
+        public void PRSSelfTestS51() { SelfTestS51.Begin(); }
     }
 }

@@ -11,7 +11,8 @@ namespace PhilsReusabilitySuite
     /// An unattended in-game check of a powered landing, started by the test harness through the hidden
     /// PRSSelfTestPowered event on the stock Z-MAP Satellite Launch Kit. High over Kerbin every stage drops away;
     /// the satellite on top is flown off to orbit, leaving the middle stage (its own QBE probe core, a Terrier and
-    /// its tanks, no chutes) to fall out of range. The suite should say that it will come home with a landing burn,
+    /// its tanks at 30%, no chutes, no legs) to fall out of range. The suite should say that it will come home with a
+    /// landing burn and tip over (S52),
     /// then land it that way, using up the propellant the burn takes, and keep it in the hangar.
     /// </summary>
     class SelfTestPowered : MonoBehaviour
@@ -92,6 +93,17 @@ namespace PhilsReusabilitySuite
             v = FlightGlobals.ActiveVessel;
             Check(!v.LandedOrSplashed && v.altitude > 10000, "the Z-MAP is flying high over Kerbin (" + Math.Round(v.altitude) + " m)");
 
+            // A spent middle stage: its tanks at 30%. Full, it's too heavy for its Terrier at sea level (S51: about 15 kN
+            // there, not its 60 kN in vacuum), so it couldn't hold itself up for a burn.
+            Part qbe = v.parts.FirstOrDefault(p => p.partInfo.name == "probeCoreCube");
+            Part midTop = qbe?.parent;
+            Part midBottom = midTop == null ? null : Subtree(midTop).Skip(1).FirstOrDefault(p => p.FindModuleImplementing<ModuleDecouple>() != null);
+            Check(midTop != null && midBottom != null, "found the middle stage (under its decoupler, down to the next one)");
+            if (midTop == null || midBottom == null) yield break;
+            var middle = Subtree(midTop).Except(Subtree(midBottom)).ToList();
+            foreach (Part p in middle) foreach (PartResource r in p.Resources) if (r.resourceName == "LiquidFuel" || r.resourceName == "Oxidizer") r.amount = r.maxAmount * 0.3;
+            Note("the middle stage's tanks are at 30%: " + middle.Sum(p => p.mass + p.GetResourceMass()).ToString("0.00") + " t");
+
             // Drop every stage. The satellite on top stays the ship being flown and goes to orbit; the middle stage,
             // with its own probe core, Terrier engine and tanks, is left falling with the stage below it.
             foreach (ModuleDecouple dm in v.FindPartModulesImplementing<ModuleDecouple>().ToList()) if (!dm.isDecoupled) dm.Decouple();
@@ -121,11 +133,19 @@ namespace PhilsReusabilitySuite
             List<string> outcomes = StageReturns.Instance != null ? StageReturns.Instance.Outcomes.ToList() : new List<string>();
             foreach (string f in forecasts) Note("forecast: " + f);
             foreach (string o in outcomes) Note("outcome: " + o);
-            Check(forecasts.Any(f => f.Contains("will come home with a landing burn") && !f.StartsWith("Z-MAP Test #1")), "as it went out of range, the suite said the middle stage (launcher parts, not Z-MAP Test #1) will come home with a landing burn");
-            Check(outcomes.Any(o => o.Contains("landing burn") && o.Contains("launcher parts") && o.Contains("parts bin")), "the middle stage came down with a landing burn, and as launcher parts it went to the parts bin");
+            // S52: it has no landing legs, so the burn ends in a tip-over.
+            Check(forecasts.Any(f => f.Contains("will come home hard with a landing burn: it tips over, 0 landing legs (needs 3)") && !f.StartsWith("Z-MAP Test #1")),
+                  "as it went out of range, the suite said the middle stage (launcher parts, not Z-MAP Test #1) will come home with a landing burn, but tip over with no legs");
+            Check(outcomes.Any(o => o.Contains("with a landing burn, tipped over (0 landing legs)") && o.Contains("launcher parts") && o.Contains("parts bin")), "the middle stage came down with a landing burn and tipped over, and as launcher parts it went to the parts bin");
+            // Tipping over breaks off outer parts by chance: those don't reach the bin ("Lost 1 outer part.").
+            string landed = outcomes.FirstOrDefault(o => o.Contains("tipped over")) ?? "";
+            int lost = 0;
+            int at = landed.IndexOf(" Lost ", StringComparison.Ordinal);
+            if (at >= 0) int.TryParse(new string(landed.Substring(at + 6).TakeWhile(char.IsDigit).ToArray()), out lost);
             PRSScenario sc = PRSScenario.Instance;
-            Check(sc.Hangar.Count == hangarBefore && sc.Bin.Sum(k => k.Count) >= binBefore + craneParts,
-                  "a booster with its own probe core is still launcher parts (Phil): nothing in the hangar, its " + craneParts + " parts in the bin (" + (sc.Bin.Sum(k => k.Count) - binBefore) + ")");
+            int binned = sc.Bin.Sum(k => k.Count) - binBefore;
+            Check(sc.Hangar.Count == hangarBefore && binned >= craneParts - lost,
+                  "a booster with its own probe core is still launcher parts (Phil): nothing in the hangar, its " + craneParts + " parts in the bin less the " + lost + " lost tipping over (" + binned + ")");
             Check(sc.ShipOf(zmap.Id) != null && sc.HangarOf(zmap.Id) == null, "Z-MAP Test #1 is still the satellite in orbit");
         }
     }

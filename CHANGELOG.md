@@ -8,6 +8,20 @@
 - **A new toolbar icon, in the look Phil's mods share:** a small rocket-shaped P and an orange hangar with an arched roof,
   in place of the old hangar outline.
 
+From Phil's play (2026-11-30):
+- **Landing burns need 3 landing legs.** A stage needs at least 3 landing legs or landing gear (rover wheels don't
+  count) to land upright with a burn. Without them it still slows down and lands, but it tips over: it comes home
+  hard, and each outer part may break off. The VAB's landing check and the message as it drops say so: "tips over:
+  1 landing leg (needs 3)".
+- **The VAB's landing check shows landing burns as flight makes them.** The burn line says how much propellant to keep
+  out of what the stage holds: "lands with a burn if it keeps 0.85 t of its 4.00 t propellant (21%)". A stage with the
+  engines for a burn but no probe core or pilot to steer it says so ("with a probe core or pilot it could land with a
+  burn..."). A stage landing at 6-12 m/s on its chutes shows the burn it makes in flight instead of "comes home hard". A
+  Pilot assigned in the VAB now counts, as in flight.
+- **Landing burns judge engines by their sea-level thrust.** A vacuum engine loses most of its thrust in air (a Terrier
+  gives about 15 kN at sea level, not 60), so a stage on one is no longer told it can land with a burn that its engine
+  couldn't hold up.
+
 From Phil's play (2026-11-29):
 - **Parachutes need a probe core or a kerbal aboard to open them.** A stage that falls out of range comes home on its
   chutes only if it carries a probe core (any part that commands the ship with no crew, such as ReStock+'s Experiment

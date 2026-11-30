@@ -38,6 +38,7 @@ static class CoreTests
         RoundTwoChecks();
         RoundFourChecks();
         AssemblyChecks();
+        LandingChecks();
         int craftCount = 0, pieces = 0;
         foreach (string f in files.OrderBy(x => x))
         {
@@ -398,6 +399,18 @@ static class CoreTests
         if (child >= 0) p.Add("link", new[] { "pod", "dec", "stage", "engine" }[child] + "_" + child);
         if (name == "dec") { Node m = p.AddNode("MODULE"); m.Add("name", "ModuleDecouple"); }
         return p;
+    }
+
+    // S51 + S52 (Phil, 2026-11-30): a landing burn's strength is judged on sea-level thrust, and a burn without 3 landing
+    // legs tips over, breaking outer parts as a 9 m/s landing does.
+    static void LandingChecks()
+    {
+        Check(Near(Landing.SeaLevelThrust(60, 345, 85), 14.78, 0.01), "a Terrier gives about 15 kN at sea level, not 60 (" + Landing.SeaLevelThrust(60, 345, 85).ToString("0.00") + ")");
+        Check(Near(Landing.SeaLevelThrust(20, 320, 265), 16.56, 0.01), "a Spark keeps most of its thrust at sea level");
+        Check(Landing.SeaLevelThrust(90, 0, 100) == 90, "an engine with no vacuum Isp keeps its rated thrust");
+        Check(Landing.LegsNeeded == 3, "a landing burn needs 3 legs");
+        Check(Near(Landing.BreakChance(Landing.TipOverSpeed), 0.5, 1e-9), "tipping over breaks each outer part by a 50% chance");
+        Check(Landing.BreakChance(Landing.PoweredTouchdown) == 0, "an upright landing burn breaks nothing");
     }
 
     // A stock craft as a ship's blueprint: a piece of it came home (a first stage), and Restore gives the whole craft back,

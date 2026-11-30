@@ -31,9 +31,11 @@ it hasn't had much real play yet. Back up your saves. The design is in [DESIGN.m
   is.
 - **Stage recovery.** Stages that fall out of range come home on their own if they would land safely, on
   parachutes or with a landing burn: to the parts bin, or to the hangar if it's the ship itself. Parachutes need a
-  probe core or a kerbal aboard to open them. Landing between 6 and 12 m/s breaks off outer parts; faster than that,
-  the stage is lost. The VAB shows each dropping piece's landing speed while you design it, and in flight each stage
-  says as it drops whether it will come home. It works while you watch from the Space Center or the Tracking Station
+  probe core or a kerbal aboard to open them. A landing burn needs a probe core with SAS or a pilot, engines strong
+  enough to hold the stage up at sea level, and at least 3 landing legs or landing gear: without them it still slows
+  down, but it tips over and comes home hard. Landing between 6 and 12 m/s breaks off outer parts; faster than that,
+  the stage is lost. The VAB shows each dropping piece's landing speed while you design it, and how much propellant a
+  landing burn needs it to keep, and in flight each stage says as it drops whether it will come home. It works while you watch from the Space Center or the Tracking Station
   too.
 - **A parts bin.** Loose parts, from ships you take apart, launchers that come home, and anything else that comes
   home without its ship, kept as a count of each kind of part. They're refurbished (and emptied of fuel) as they go

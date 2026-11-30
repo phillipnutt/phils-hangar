@@ -54,6 +54,15 @@ booster under a newly built payload.
      Unit counts. No signal or charge check, the same as landing burns (which need a Pilot or a SAS part). A chute
      stage with neither falls with its chutes packed, so it's lost, and the forecast and the VAB's landing check say
      why: "no probe core or crew to open them".
+   - **Landing burns need 3 landing legs** (S52, Phil 2026-11-30: "hit em both - just count legs"). Stock legs and
+     landing gear (ModuleWheelBase LEG or FREE, not a rover's MOTORIZED wheel) and KSPWheel parts count; not whether
+     they're deployed, and land and water are the same. With fewer, the burn still lands it at 2 m/s with its
+     propellant used, but it tips over: each outer part breaks off by a 50% chance, as in a 9 m/s landing.
+   - **The VAB's landing check says what flight does** (S51). A Pilot assigned in the VAB counts for a burn as one
+     does in flight; the burn line says how much of the propellant its engines burn it must keep, of what its tanks
+     hold; a stage with the engines for a burn but nothing to steer it says what it lacks; at 6-12 m/s on chutes it
+     shows the burn flight makes. A burn's strength is judged on sea-level thrust (vacuum thrust × Isp at 1 atm / Isp
+     in vacuum), in the VAB and in flight.
    - **Stages are measured while still close by,** which avoids StageRecovery's TweakScale bug.
    - **The VAB shows whether a stage will come home,** and at what speed, while you design it.
    - **Switch-over:** while StageRecovery is installed, the suite leaves stage recovery to it, so the two

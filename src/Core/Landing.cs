@@ -14,7 +14,19 @@ namespace PhilsReusabilitySuite.Core
         public const double PoweredTouchdown = 2;
         public const double BurnUpSpeed = 2000;  // m/s
         public const double MarginOnFuel = 1.5;
+        /// <summary>S52: a landing burn needs this many landing legs (or landing gear) on the stage to land upright.</summary>
+        public const int LegsNeeded = 3;
+        /// <summary>S52: a burn with fewer legs still slows the stage, but it tips over: outer parts break off as in a
+        /// 9 m/s landing (each one by a 50% chance).</summary>
+        public const double TipOverSpeed = 9;
         const double G = 9.81;
+
+        /// <summary>
+        /// S51: an engine's thrust at sea level. KSP keeps an engine's fuel flow fixed and its thrust follows its Isp, so a
+        /// vacuum engine loses most of its thrust in air (Terrier: 60 kN in vacuum, Isp 345; about 15 kN at sea level, Isp 85).
+        /// </summary>
+        public static double SeaLevelThrust(double vacuumThrust, double ispVacuum, double ispSeaLevel) =>
+            ispVacuum > 0 ? vacuumThrust * ispSeaLevel / ispVacuum : vacuumThrust;
 
         /// <summary>Terminal speed in m/s: sqrt(2000·m·g / (ρ·CdA)), mass in tonnes, CdA in m² (KSP's drag units).</summary>
         public static double TerminalSpeed(double massTonnes, double cdA, double seaLevelDensity)

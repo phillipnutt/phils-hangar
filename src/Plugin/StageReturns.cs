@@ -61,10 +61,42 @@ namespace PhilsReusabilitySuite
             catch (Exception) { return false; }
         }
 
+        /// <summary>S51: a Pilot assigned to one of this part's seats in the VAB (a pilot steers a landing burn in flight).</summary>
+        static bool AssignedPilot(Part p)
+        {
+            try
+            {
+                ProtoCrewMember[] crew = ShipConstruction.ShipManifest?.GetPartCrewManifest(p.craftID)?.GetPartCrew();
+                return crew != null && crew.Any(c => c != null && (c.experienceTrait?.TypeName ?? c.trait) == "Pilot");
+            }
+            catch (Exception) { return false; }
+        }
+
         /// <summary>What a piece's chutes do, for messages: "on 2 chutes", "with no chutes", or why they stay shut.</summary>
         public const string ShutReason = "no probe core or crew to open them";
         static string ChuteText(int chutes, bool shut) =>
             chutes == 0 ? "with no chutes" : shut ? "with its chutes shut (" + ShutReason + ")" : "on " + chutes + (chutes == 1 ? " chute" : " chutes");
+
+        /// <summary>
+        /// S52 (Phil, 2026-11-30: "just count legs"): a landing leg or landing gear. Stock legs and landing gear (a wheel
+        /// that isn't a rover's driven wheel), and KSPWheel parts. Not whether they're deployed, as with chutes.
+        /// </summary>
+        public static bool IsLandingLeg(Part p)
+        {
+            if (p == null) return false;
+            foreach (PartModule m in p.Modules)
+            {
+                if (m is ModuleWheelBase w && (w.wheelType == WheelType.LEG || w.wheelType == WheelType.FREE)) return true;
+                if (m.moduleName == "KSPWheelBase") return true;
+            }
+            return false;
+        }
+
+        public static int Legs(IEnumerable<Part> parts) => parts.Count(IsLandingLeg);
+        static int Legs(ProtoVessel pv) => pv.protoPartSnapshots.Count(ps => IsLandingLeg(ps.partInfo?.partPrefab));
+        static string LegText(int n) => n + (n == 1 ? " landing leg" : " landing legs");
+        /// <summary>"1 landing leg (needs 3)".</summary>
+        public static string LegsShort(int n) => LegText(n) + " (needs " + Landing.LegsNeeded + ")";
 
         /// <summary>What happened to the last stages handled (the self-test reads it).</summary>
         public readonly List<string> Outcomes = new List<string>();
@@ -158,7 +190,11 @@ namespace PhilsReusabilitySuite
                 string chutes = ChuteText(prof.Chutes, shut);
                 string what;
                 if (vt <= Landing.SafeSpeed) what = "will come home: about " + vt.ToString("0.0") + " m/s " + chutes;
-                else if (PoweredLanding(v.BackupVessel(), mass, vt, false)) what = "will come home with a landing burn";
+                else if (PoweredLanding(v.BackupVessel(), mass, vt, false))
+                {
+                    int legs = Legs(v.parts);
+                    what = legs >= Landing.LegsNeeded ? "will come home with a landing burn" : "will come home hard with a landing burn: it tips over, " + LegsShort(legs);
+                }
                 else if (vt <= Landing.LostSpeed) what = "will come down hard (" + vt.ToString("0.0") + " m/s" + (shut ? " " + chutes : "") + "): it may lose outer parts";
                 else what = "won't survive the landing: " + Math.Round(vt) + " m/s " + chutes;
                 pendingForecasts[v.persistentId] = PieceName(v) + " " + what + ".";
@@ -368,10 +404,14 @@ namespace PhilsReusabilitySuite
             double landing = vt;
             string how = prof.Chutes > 0 ? ChuteText(prof.Chutes, shut) : "";
 
+            // S52: a burn needs 3 landing legs to land upright. With fewer it still slows down, but it tips over.
+            bool tipped = false;
             if (vt > Landing.SafeSpeed && TryPoweredLanding(pv, mass, vt))
             {
                 landing = Landing.PoweredTouchdown;
-                how = "with a landing burn";
+                int legs = Legs(pv);
+                tipped = legs < Landing.LegsNeeded;
+                how = "with a landing burn" + (tipped ? ", tipped over (" + LegText(legs) + ")" : "");
             }
 
             double ablatorLeft = Fraction(pv, "Ablator"), speed = SurfaceSpeed(v);
@@ -388,7 +428,7 @@ namespace PhilsReusabilitySuite
 
             // A hard landing: outer parts with nothing attached to them can break off.
             var broke = new List<uint>();
-            double chance = Landing.BreakChance(landing);
+            double chance = Landing.BreakChance(tipped ? Landing.TipOverSpeed : landing);
             if (chance > 0)
             {
                 var parents = new HashSet<int>(pv.protoPartSnapshots.Select(ps => ps.parentIdx));
@@ -423,7 +463,7 @@ namespace PhilsReusabilitySuite
             string money = Suite.Career ? " Transport " + Pricing.Funds(value * (1 - factor)) + (binned >= 0.5 ? ", refurbishing parts for the bin " + Pricing.Funds(binned) : "") + "." : "";
             string text;
             if (h != null)
-                text = h.DisplayName + (landing > Landing.SafeSpeed ? " came home hard" : " came home") + ": " + landing.ToString("0.0") + " m/s " + how + ", " + where + "."
+                text = h.DisplayName + (landing > Landing.SafeSpeed || tipped ? " came home hard" : " came home") + ": " + landing.ToString("0.0") + " m/s " + how + ", " + where + "."
                        + (broke.Count > 0 ? " Lost " + broke.Count + (broke.Count == 1 ? " outer part." : " outer parts.") : "")
                        + money + " In the hangar, now " + h.Flights + (h.Flights == 1 ? " flight." : " flights.");
             else
@@ -460,31 +500,42 @@ namespace PhilsReusabilitySuite
             public int Chutes;
             /// <summary>It has chutes but no probe core or crew to open them (S44): Speed is its speed with them packed.</summary>
             public bool ChutesShut;
+            /// <summary>It can steer a landing burn (a part with SAS, or a Pilot assigned to a seat: S51) and has a landing engine.</summary>
             public bool CanBurn;
+            /// <summary>A part with SAS or an assigned Pilot to steer a landing burn.</summary>
+            public bool Controlled;
+            /// <summary>A liquid engine with thrust at sea level, and a probe core (for the hint's wording).</summary>
+            public bool HasLandingEngines, HasProbeCore;
             /// <summary>Propellant (tonnes) it must keep for a landing burn, when it could make one.</summary>
             public double BurnPropellant;
-            /// <summary>It could steer, but its engines can't hold it up even when empty.</summary>
+            /// <summary>S51: what its tanks hold (tonnes, full) of the propellants its landing engines burn.</summary>
+            public double PropellantHeld;
+            /// <summary>Its engines can't hold it up at sea level (S51: sea-level thrust), even when empty.</summary>
             public bool TooWeakToBurn;
+            /// <summary>S52: its landing legs and landing gear.</summary>
+            public int Legs;
+            /// <summary>Its tanks can hold the propellant a burn needs.</summary>
+            public bool EnoughPropellant => BurnPropellant <= PropellantHeld + 1e-6;
+            /// <summary>Its engines and tanks could land it with a burn (whether or not it can steer one).</summary>
+            public bool EnginesCouldLand => HasLandingEngines && !TooWeakToBurn && EnoughPropellant && BurnPropellant > 0;
             /// <summary>The part names in the piece (for checking).</summary>
             public List<string> Names = new List<string>();
         }
 
         /// <summary>
         /// How much propellant a piece must still carry for a landing burn: the burn's own propellant makes the
-        /// piece heavier and faster, so it's worked out a few times over. Zero if its liquid engines can't lift it.
+        /// piece heavier and faster, so it's worked out a few times over. Zero if its liquid engines can't lift it at sea
+        /// level. Held: what its tanks hold, full, of the propellants those engines burn (S51).
         /// </summary>
-        static double PropellantToKeep(List<Part> piece, double emptyMass, double cdA, double rho, out bool tooWeak)
+        static double PropellantToKeep(List<Part> piece, double emptyMass, double cdA, double rho, out bool tooWeak, out double held)
         {
-            double thrust = 0, flowIsp = 0;
-            foreach (ModuleEngines e in piece.Select(LandingEngine).Where(x => x != null))
-            {
-                double isp = e.atmosphereCurve.Evaluate(1);
-                thrust += e.maxThrust;
-                flowIsp += e.maxThrust / isp;
-            }
+            var burns = new HashSet<string>();
+            double thrust = LandingThrust(piece, out double avgIsp, burns);
+            held = piece.SelectMany(p => p.Resources.Cast<PartResource>())
+                        .Where(r => burns.Contains(r.resourceName) && r.info != null && r.info.density > 0).Sum(r => r.maxAmount * r.info.density);
             tooWeak = thrust <= 0 || thrust < emptyMass * 9.81;
             if (tooWeak) return 0;
-            double avgIsp = thrust / flowIsp, keep = 0;
+            double keep = 0;
             for (int i = 0; i < 4; i++)
             {
                 double m = emptyMass + keep;
@@ -494,17 +545,32 @@ namespace PhilsReusabilitySuite
             return tooWeak ? 0 : keep;
         }
 
-        /// <summary>How a piece in the VAB's landing check lands, in one line (the Build panel shows it; S44 says why chutes
-        /// stay shut). Its tone: 1 good, 0 warning, -1 lost.</summary>
+        /// <summary>
+        /// How a piece in the VAB's landing check lands, in one line (the Build panel shows it). It says what flight does
+        /// (S51): above 6 m/s a stage that can steer a burn, with the engines and tanks for it, lands with one, chutes or not;
+        /// without 3 landing legs it tips over (S52). S44 says why chutes stay shut. Its tone: 1 good, 0 warning, -1 lost.
+        /// </summary>
         public static string LandingLine(EditorPiece p, out int tone)
         {
             string how = ChuteText(p.Chutes, p.ChutesShut);
-            tone = p.Speed <= Landing.SafeSpeed ? 1 : p.Speed <= Landing.LostSpeed || (p.CanBurn && !p.TooWeakToBurn) ? 0 : -1;
-            if (p.Speed <= Landing.SafeSpeed) return "comes home: " + p.Speed.ToString("0.0") + " m/s " + how;
-            if (p.Speed <= Landing.LostSpeed) return "comes home hard: " + p.Speed.ToString("0.0") + " m/s " + how;
-            if (p.CanBurn && !p.TooWeakToBurn) return "lands with a burn if it keeps " + p.BurnPropellant.ToString("0.00") + " t of propellant (" + p.Speed.ToString("0") + " m/s without)";
-            if (p.CanBurn) return "lost: " + p.Speed.ToString("0") + " m/s " + how + "; its engines are too weak for a landing burn";
-            return "lost: " + p.Speed.ToString("0") + " m/s " + how;
+            if (p.Speed <= Landing.SafeSpeed) { tone = 1; return "comes home: " + p.Speed.ToString("0.0") + " m/s " + how; }
+            string keep = p.BurnPropellant.ToString("0.00") + " t of its " + p.PropellantHeld.ToString("0.00") + " t propellant ("
+                          + (p.PropellantHeld > 0 ? Math.Round(100 * p.BurnPropellant / p.PropellantHeld) : 100) + "%)";
+            if (p.CanBurn && p.EnginesCouldLand)
+            {
+                tone = 0;
+                string alone = p.Chutes > 0 && !p.ChutesShut ? p.Speed.ToString("0.0") + " m/s on its chutes alone" : p.Speed.ToString("0") + " m/s without a burn";
+                return "lands with a burn if it keeps " + keep + (p.Legs < Landing.LegsNeeded ? ", but tips over: " + LegsShort(p.Legs) : "") + "; " + alone;
+            }
+            bool hard = p.Speed <= Landing.LostSpeed;
+            tone = hard ? 0 : -1;
+            string line = hard ? "comes home hard: " + p.Speed.ToString("0.0") + " m/s " + how : "lost: " + p.Speed.ToString("0") + " m/s " + how;
+            if (!p.Controlled && p.EnginesCouldLand)
+                line += "; with " + (p.HasProbeCore ? "a probe core that has SAS, or a pilot," : "a probe core or pilot") + " it could land with a burn, keeping " + keep;
+            else if (p.CanBurn && p.TooWeakToBurn) line += "; its engines are too weak for a landing burn";
+            else if (p.CanBurn && !p.EnoughPropellant)
+                line += "; a landing burn needs " + p.BurnPropellant.ToString("0.00") + " t of propellant, " + (p.PropellantHeld > 0 ? "more than its " + p.PropellantHeld.ToString("0.00") + " t" : "and it carries none");
+            return line;
         }
 
         /// <summary>
@@ -531,15 +597,22 @@ namespace PhilsReusabilitySuite
                 double cdA = shut ? prof.CdAShut : prof.CdA;
                 double vt = Landing.TerminalSpeed(mass, cdA, rho);
                 Part biggest = piece.OrderByDescending(p => p.mass).First();
-                bool canBurn = piece.Any(p => p.FindModuleImplementing<ModuleSAS>() != null)
-                               && piece.SelectMany(p => p.FindModulesImplementing<ModuleEngines>()).Any(e => !e.propellants.Any(pr => pr.name == "SolidFuel"));
-                string key = string.Join(",", piece.Select(p => p.partInfo.name).OrderBy(n => n).ToArray()) + "|" + Math.Round(vt, 1) + "|" + shut;
+                // As in flight: a burn is steered by a part with SAS or a Pilot (S51: one assigned in the VAB counts).
+                bool controlled = piece.Any(p => p.FindModuleImplementing<ModuleSAS>() != null || AssignedPilot(p));
+                bool engines = piece.Any(p => LandingEngine(p) != null);
+                string key = string.Join(",", piece.Select(p => p.partInfo.name).OrderBy(n => n).ToArray()) + "|" + Math.Round(vt, 1) + "|" + shut + "|" + controlled;
                 if (byKey.TryGetValue(key, out EditorPiece same)) { same.Count++; continue; }
-                var e2 = new EditorPiece { Label = "Stage with " + biggest.partInfo.title, Parts = piece.Count, Speed = vt, Chutes = prof.Chutes, ChutesShut = shut, CanBurn = canBurn, Names = piece.Select(p => p.partInfo.name).ToList() };
-                if (canBurn && vt > Landing.SafeSpeed)
+                var e2 = new EditorPiece
                 {
-                    e2.BurnPropellant = PropellantToKeep(piece, mass, cdA, rho, out bool weak);
+                    Label = "Stage with " + biggest.partInfo.title, Parts = piece.Count, Speed = vt, Chutes = prof.Chutes, ChutesShut = shut,
+                    Controlled = controlled, HasLandingEngines = engines, CanBurn = controlled && engines, HasProbeCore = piece.Any(IsProbeCore),
+                    Legs = Legs(piece), Names = piece.Select(p => p.partInfo.name).ToList()
+                };
+                if (engines && vt > Landing.SafeSpeed)
+                {
+                    e2.BurnPropellant = PropellantToKeep(piece, mass, cdA, rho, out bool weak, out double held);
                     e2.TooWeakToBurn = weak;
+                    e2.PropellantHeld = held;
                 }
                 byKey[key] = e2;
                 pieces.Add(e2);
@@ -607,11 +680,6 @@ namespace PhilsReusabilitySuite
         }
 
         /// <summary>
-        /// A powered landing, as StageRecovery allows it: the stage must be controlled (a pilot, or a part with
-        /// SAS), have liquid engines with thrust-to-weight of at least 1, and carry the propellant to slow from
-        /// its falling speed with a 1.5× margin. The propellant is used up.
-        /// </summary>
-        /// <summary>
         /// The engine a part would land on: its strongest liquid (not solid) mode with thrust at sea level. A
         /// multi-mode engine (a RAPIER) has one module per mode and is counted once, not once per mode.
         /// </summary>
@@ -620,32 +688,41 @@ namespace PhilsReusabilitySuite
                 .Where(e => !e.propellants.Any(pr => pr.name == "SolidFuel") && e.atmosphereCurve.Evaluate(1) > 0)
                 .OrderByDescending(e => e.maxThrust).FirstOrDefault();
 
+        /// <summary>
+        /// The landing engines' thrust at sea level (kN; S51: a vacuum engine loses most of its thrust in air), their
+        /// thrust-weighted Isp there, and the propellants they burn.
+        /// </summary>
+        static double LandingThrust(IEnumerable<Part> parts, out double avgIsp, HashSet<string> burns)
+        {
+            double thrust = 0, flowIsp = 0;
+            foreach (ModuleEngines e in parts.Select(LandingEngine).Where(x => x != null))
+            {
+                double isp = e.atmosphereCurve.Evaluate(1), t = Landing.SeaLevelThrust(e.maxThrust, e.atmosphereCurve.Evaluate(0), isp);
+                thrust += t;
+                flowIsp += t / isp;
+                foreach (Propellant pr in e.propellants) if (!pr.ignoreForIsp) burns.Add(pr.name);
+            }
+            avgIsp = flowIsp > 0 ? thrust / flowIsp : 0;
+            return thrust;
+        }
+
         static bool TryPoweredLanding(ProtoVessel pv, double mass, double speed) => PoweredLanding(pv, mass, speed, true);
 
-        /// <summary>Whether a powered landing would work; with burn, the propellant it takes is used up.</summary>
+        /// <summary>
+        /// A powered landing, as StageRecovery allows it: the stage must be controlled (a pilot, or a part with SAS), have
+        /// liquid engines with thrust-to-weight of at least 1 at sea level (S51), and carry the propellant to slow from its
+        /// falling speed with a 1.5× margin. With burn, the propellant it takes is used up. Landing legs (S52) are counted
+        /// by the caller: without 3 it still lands this way, but tips over.
+        /// </summary>
         static bool PoweredLanding(ProtoVessel pv, double mass, double speed, bool burn)
         {
             bool controlled = pv.protoPartSnapshots.Any(ps =>
                 ps.protoModuleCrew.Any(c => c.experienceTrait != null && c.experienceTrait.TypeName == "Pilot")
                 || (ps.partInfo?.partPrefab != null && ps.partInfo.partPrefab.FindModuleImplementing<ModuleSAS>() != null));
             if (!controlled) return false;
-            double thrust = 0, flowIsp = 0;
             var propellants = new HashSet<string>();
-            foreach (ProtoPartSnapshot ps in pv.protoPartSnapshots)
-            {
-                Part prefab = ps.partInfo?.partPrefab;
-                if (prefab == null) continue;
-                ModuleEngines e = LandingEngine(prefab);
-                if (e != null)
-                {
-                    double isp = e.atmosphereCurve.Evaluate(1);
-                    thrust += e.maxThrust;
-                    flowIsp += e.maxThrust / isp;
-                    foreach (Propellant pr in e.propellants) if (!pr.ignoreForIsp) propellants.Add(pr.name);
-                }
-            }
+            double thrust = LandingThrust(pv.protoPartSnapshots.Select(ps => ps.partInfo?.partPrefab).Where(p => p != null), out double avgIsp, propellants);
             if (thrust <= 0 || thrust < mass * 9.81) return false;
-            double avgIsp = thrust / flowIsp;
             double need = Landing.PropellantNeeded(mass, speed, avgIsp);
             var tanks = pv.protoPartSnapshots.SelectMany(ps => ps.resources).Where(r => propellants.Contains(r.resourceName) && r.definition != null && r.definition.density > 0).ToList();
             double have = tanks.Sum(r => r.amount * r.definition.density);

@@ -437,7 +437,7 @@ namespace PhilsReusabilitySuite
         /// the panel is one size whatever the ship. On Phil's 2560 × 1440 screen it's about two-thirds of the height.
         /// </summary>
         const float ListFixed = 300, LandingFixed = 136;
-        Vector2 landingScroll;
+        internal Vector2 landingScroll;
 
         void DrawLandings()
         {
