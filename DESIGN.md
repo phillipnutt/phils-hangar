@@ -63,6 +63,21 @@ booster under a newly built payload.
      hold; a stage with the engines for a burn but nothing to steer it says what it lacks; at 6-12 m/s on chutes it
      shows the burn flight makes. A burn's strength is judged on sea-level thrust (vacuum thrust × Isp at 1 atm / Isp
      in vacuum), in the VAB and in flight.
+   - **Recoveries leave a message in KSP's Messages app** (S53, Phil 2026-12-01: "like the way contracts do when
+     they complete"). Every stage that comes home or is lost, and every Recover-button recovery: green COMPLETE for
+     whole, yellow ALERT for hard (outer parts broken off, or tipped over), red FAIL for lost, blue MESSAGE for a sale.
+     Lines for how and where it landed, the money, and where it went. A Recover-button message waits for both the
+     recovery and the money to be settled (KSP may run them in either order). Screen messages stay; none in KRASH sims.
+   - **Kerbals and planted flags aren't hardware** (S19). The patch leaves out kerbals by name too (Breaking
+     Ground's extra kerbalEVA configs have no KerbalEVA module and merge into the real kerbals) and FlagSite parts.
+     PRSPart.Has is the one "is it hardware" rule (an old save's kerbals still carry the module); the Recover prompt
+     shows only for a ship with hardware; loading drops kerbal and flag entries from the parts bin. A kerbal with
+     cargo gets plain KSP recovery too, and refunds taken back before the fix aren't paid back.
+   - **Leftover launch clamps go to the parts bin by themselves** (S56, Phil 2026-12-01: "my game has stopped
+     autorecovering the launch clamps from the launch pad"; StageRecovery did it). Each time the Space Center loads,
+     ships landed at the LaunchPad or Runway made only of launch clamps are recovered the stock way
+     (RecoverVesselFromFlight, so money settles as any recovery: refund taken back, no transport, bin refurbish
+     charged). No prompt, no Messages-app entry, none in KRASH sims; one screen message.
    - **Stages are measured while still close by,** which avoids StageRecovery's TweakScale bug.
    - **The VAB shows whether a stage will come home,** and at what speed, while you design it.
    - **Switch-over:** while StageRecovery is installed, the suite leaves stage recovery to it, so the two

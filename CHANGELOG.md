@@ -8,6 +8,22 @@
 - **A new toolbar icon, in the look Phil's mods share:** a small rocket-shaped P and an orange hangar with an arched roof,
   in place of the old hangar outline.
 
+From Phil's play (2026-12-01):
+- **Recoveries leave a message in KSP's Messages app,** like a finished contract. Every stage that comes home or is
+  lost, and every ship recovered with the Recover button, leaves one (the envelope button), kept with the save: green
+  for home whole, yellow for a hard landing (outer parts broken off, or tipped over), red for a lost stage, blue for a
+  sale. It says how and where it landed, the money, and where it went: the hangar ship with its flights and wear, or the
+  parts bin and why. A Recover-button recovery's message also says what KSP's own dialog doesn't: the hardware was kept,
+  the transport, and KSP's refund taken back. The messages on screen stay as they were.
+- **Kerbals and planted flags aren't hardware.** Recovering a kerbal on EVA or a planted flag is plain KSP recovery: no
+  Recover prompt, and nothing added to the hangar or the parts bin (a kerbal's jetpack and chute used to go to the bin).
+  A parts bin that already holds a kerbal's or a flag's entry loses it when the save loads. Flag parts on a ship are
+  still hardware.
+- **The Recover prompt only shows when KSP can recover right now.** With a kerbal on a ladder, or the ship still
+  moving, KSP says so in its own dialog, with no prompt first (it used to ask, then KSP refused).
+- **Launch clamps left on the launch pad or runway are recovered automatically** when you come back to the Space Center,
+  into the parts bin, with no prompt (StageRecovery used to do this). Only clamps on their own: nothing else is touched.
+
 From Phil's play (2026-11-30):
 - **Landing burns need 3 landing legs.** A stage needs at least 3 landing legs or landing gear (rover wheels don't
   count) to land upright with a burn. Without them it still slows down and lands, but it tips over: it comes home

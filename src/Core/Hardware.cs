@@ -90,6 +90,15 @@ namespace PhilsReusabilitySuite.Core
             return craft;
         }
 
+        /// <summary>
+        /// S19 (Phil, 2026-12-01): kerbals and planted flags aren't hardware. Recovering one is plain KSP recovery, with no
+        /// prompt and nothing added to the hangar or the parts bin. Every kerbal's part is named kerbalEVA-something
+        /// (kerbalEVA, kerbalEVAfemale, kerbalEVAVintage...); a planted flag is "flag". The flag parts you put on a ship
+        /// (flagPartSize1 and the like) are hardware.
+        /// </summary>
+        public static bool IsKerbalOrFlag(string partName) =>
+            partName != null && (partName.StartsWith("kerbalEVA", StringComparison.Ordinal) || partName == "flag");
+
         /// <summary>A part node's part name, without the craft's id ("fuelTank" from "fuelTank_4294").</summary>
         public static string PartName(Node part)
         {

@@ -411,6 +411,12 @@ static class CoreTests
         Check(Landing.LegsNeeded == 3, "a landing burn needs 3 legs");
         Check(Near(Landing.BreakChance(Landing.TipOverSpeed), 0.5, 1e-9), "tipping over breaks each outer part by a 50% chance");
         Check(Landing.BreakChance(Landing.PoweredTouchdown) == 0, "an upright landing burn breaks nothing");
+
+        // S19 (Phil, 2026-12-01): kerbals and planted flags aren't hardware; flag parts on a ship are.
+        foreach (string k in new[] { "kerbalEVA", "kerbalEVAfemale", "kerbalEVAVintage", "kerbalEVAfemaleFuture", "kerbalEVASlimSuit", "flag" })
+            Check(Hardware.IsKerbalOrFlag(k), k + " isn't hardware");
+        foreach (string p in new[] { "flagPartSize1", "flagPartFlat", "mk1pod.v2", "probeCoreOcto.v2", "", null })
+            Check(!Hardware.IsKerbalOrFlag(p), (p ?? "null") + " isn't a kerbal or a flag");
     }
 
     // A stock craft as a ship's blueprint: a piece of it came home (a first stage), and Restore gives the whole craft back,

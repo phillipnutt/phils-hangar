@@ -282,18 +282,64 @@ namespace PhilsReusabilitySuite
             LastBinReason = null;
             LastHangarShip = null;
             LastBinPrice = 0;
+            wentTo.Clear();
             List<ProtoPartSnapshot> parts = pv.protoPartSnapshots.Where(PRSPart.Has).ToList();
             if (parts.Count == 0) return;
             RecoverChoice choice = RecoverGate.Choices.TryGetValue(pv.persistentId, out RecoverChoice ch) ? ch : RecoverChoice.Hangar;
+            string vesselName = KSP.Localization.Localizer.Format(pv.vesselName);
+            double km = RecoveryValue.DistanceKm(pv);
+            string where = km < 2 ? "Recovered at KSC." : "Recovered " + Math.Round(km).ToString("N0") + " km from KSC.";
             if (choice == RecoverChoice.Sell)
             {
                 Log.Info("Recovered " + pv.vesselName + ": sold for scrap (" + parts.Count + " parts)");
+                Noted(pv, n => { n.Recovered = true; n.Kind = RecoveryMessages.Kind.Sold; n.Title = vesselName + " sold for scrap"; n.Where = where; });
                 return;
             }
             // Two ships docked together come home as what each launch made of them.
             foreach (IGrouping<uint, ProtoPartSnapshot> launch in parts.GroupBy(ps => ps.launchID)) RecoverLaunch(pv, launch.ToList());
             if (LastBinPrice > 0) Suite.Charge(LastBinPrice);
             Changed();
+            double bin = LastBinPrice;
+            string title = (LastHangarShip != null ? LastHangarShip.DisplayName : vesselName) + " recovered";
+            var went = wentTo.ToList();
+            Noted(pv, n =>
+            {
+                n.Recovered = true; n.Kind = RecoveryMessages.Kind.Whole; n.Title = title; n.Where = where; n.Went = went;
+                if (Suite.Career && bin >= 0.5) n.Went.Insert(0, "Refurbishing parts for the parts bin: " + Pricing.Funds(bin) + ".");
+            });
+        }
+
+        // ---- S53: a Recover-button recovery's message ----
+
+        /// <summary>A recovery that leaves no Recover-button message, or 0: a stage coming home (it leaves its own), or
+        /// launch clamps cleared off the pad (S56).</summary>
+        public uint NoMessageFor;
+        /// <summary>Where each launch's parts went in the recovery being handled, for its message.</summary>
+        readonly List<string> wentTo = new List<string>();
+
+        /// <summary>
+        /// A Recover-button recovery's message, put together from the recovery (what came home, and where it went) and from
+        /// settling the money (what KSP's own dialog doesn't say: the refund taken back, the transport, or the scrap). KSP
+        /// may run the two in either order, so it's left once both are in (or once the recovery is, outside a career).
+        /// </summary>
+        sealed class RecoveryNote
+        {
+            public bool Recovered, Paid;
+            public RecoveryMessages.Kind Kind;
+            public string Title, Where, Money;
+            public List<string> Went = new List<string>();
+        }
+
+        readonly Dictionary<uint, RecoveryNote> notes = new Dictionary<uint, RecoveryNote>();
+
+        void Noted(ProtoVessel pv, Action<RecoveryNote> fill)
+        {
+            if (pv.persistentId == NoMessageFor) return;
+            if (!notes.TryGetValue(pv.persistentId, out RecoveryNote n)) notes[pv.persistentId] = n = new RecoveryNote();
+            fill(n);
+            if (!n.Recovered || (Suite.Career && !n.Paid)) return;
+            notes.Remove(pv.persistentId);
+            RecoveryMessages.Post(n.Kind, n.Title, new[] { n.Where, n.Money }.Concat(n.Went));
         }
 
         /// <summary>
@@ -383,6 +429,7 @@ namespace PhilsReusabilitySuite
                 if (lr.Problems != null && lr.Problems.Count > 0)
                     Log.Error("Rebuilt " + vesselName + " isn't valid (" + string.Join("; ", lr.Problems.Take(3).ToArray()) + "); its parts go to the parts bin");
                 Log.Info("Recovered " + vesselName + ": " + lr.BinReason + ", so its " + lr.ToBin.Count + " parts went to the parts bin");
+                wentTo.Add("Its " + Suite.Parts(lr.ToBin.Count) + " went to the parts bin: " + lr.BinReason + ".");
                 return;
             }
 
@@ -419,6 +466,8 @@ namespace PhilsReusabilitySuite
             Log.Info("Recovered " + vesselName + ": " + r.Placed.Count + " parts to the hangar as " + h.DisplayName
                      + (h.Missing > 0 ? ", " + h.Missing + " missing" : "") + ", wear " + Core.Wear.Percent(h.Wear)
                      + (binned > 0 ? ", " + binned + " to the parts bin" : ""));
+            wentTo.Add("In the hangar as " + h.DisplayName + ": now " + h.Flights + (h.Flights == 1 ? " flight" : " flights") + ", wear " + Core.Wear.Percent(h.Wear)
+                       + (h.Missing > 0 ? ", missing " + Suite.Parts(h.Missing) : "") + "." + (binned > 0 ? " " + Suite.Parts(binned) + " to the parts bin." : ""));
         }
 
         /// <summary>The wear this flight's hardest moments added, from any of these parts (Core.Wear).</summary>
@@ -465,6 +514,11 @@ namespace PhilsReusabilitySuite
             Log.Info(choice == RecoverChoice.Hangar
                 ? "Recovery of " + pv.vesselName + ": kept the hardware, transport " + Pricing.Funds(transport) + " (KSP's refund of " + Pricing.Funds(paid) + " taken back, factor " + factor.ToString("0.00") + ")"
                 : "Recovery of " + pv.vesselName + ": sold for scrap, " + Pricing.Funds(paid * S.ScrapValue));
+            // S53: what KSP's own recovery dialog doesn't say.
+            string money = choice == RecoverChoice.Hangar
+                ? "Kept the hardware: transport " + (transport < 0.5 ? "free" : Pricing.Funds(transport)) + ", and KSP's refund of " + Pricing.Funds(paid) + " taken back."
+                : "Sold for scrap: " + Pricing.Funds(paid * S.ScrapValue) + " (KSP's refund of " + Pricing.Funds(paid) + ", less " + Pricing.Funds(paid * (1 - S.ScrapValue)) + " taken back).";
+            Noted(pv, n => { n.Paid = true; n.Money = money; });
         }
 
         /// <summary>
@@ -645,7 +699,15 @@ namespace PhilsReusabilitySuite
             foreach (ConfigNode n in node.GetNodes("SHIP")) { Ship s = Ship.Load(n); if (s != null) Ships[s.Id] = s; }
             foreach (ConfigNode n in node.GetNodes("LAUNCH")) { LaunchRecord r = LaunchRecord.Load(n); if (r != null) Launches.Add(r); }
             foreach (ConfigNode n in node.GetNodes("HANGAR_SHIP")) { HangarShip h = HangarShip.Load(n, Ships); if (h != null) Hangar.Add(h); }
-            foreach (ConfigNode n in node.GetNodes("BIN")) { BinKind b = BinKind.Load(n); if (b != null) Bin.Add(b); }
+            foreach (ConfigNode n in node.GetNodes("BIN"))
+            {
+                BinKind b = BinKind.Load(n);
+                if (b == null) continue;
+                // S19: kerbals and planted flags aren't hardware; a save from before the fix may have their jetpacks in the bin.
+                string name = Hardware.PartName(b.Sample);
+                if (Hardware.IsKerbalOrFlag(name)) { Log.Info("Parts bin: removed " + b.Count + " × " + name + " (a kerbal or a planted flag isn't hardware)"); continue; }
+                Bin.Add(b);
+            }
             foreach (ConfigNode n in node.GetNodes("BUILD")) { BuildJob j = BuildJob.Load(n); if (j != null) Jobs.Add(j); }
             foreach (ConfigNode n in node.GetNodes("CANCELLED"))
             {

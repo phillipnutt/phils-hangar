@@ -40,7 +40,8 @@ namespace PhilsReusabilitySuite
         /// <summary>What the player picked for each vessel being recovered, by persistent id.</summary>
         public static readonly Dictionary<uint, RecoverChoice> Choices = new Dictionary<uint, RecoverChoice>();
 
-        public static bool ShouldAsk(Vessel v) => !Bypass && v != null && PRSScenario.Instance != null && !Krash.SimActive;
+        /// <summary>The prompt is for ships with hardware: a kerbal on EVA or a planted flag is plain KSP recovery (S19).</summary>
+        public static bool ShouldAsk(Vessel v) => !Bypass && v != null && PRSScenario.Instance != null && !Krash.SimActive && PRSPart.HardwareIn(v);
 
         public static void Proceed(Action original)
         {
@@ -57,7 +58,9 @@ namespace PhilsReusabilitySuite
         static bool Prefix(AltimeterSliderButtons __instance)
         {
             Vessel v = FlightGlobals.ActiveVessel;
-            if (!RecoverGate.ShouldAsk(v)) return true;
+            // When KSP can't recover right now (a kerbal on a ladder, still moving...), it says so in its own dialog:
+            // the prompt is only for a recovery that will happen.
+            if (!RecoverGate.ShouldAsk(v) || FlightGlobals.ClearToSave() != ClearToSaveStatus.CLEAR) return true;
             RecoverPrompt.Show(v, choice =>
             {
                 RecoverGate.Choices[v.persistentId] = choice;

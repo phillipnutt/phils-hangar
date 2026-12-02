@@ -28,7 +28,9 @@ it hasn't had much real play yet. Back up your saves. The design is in [DESIGN.m
   lost, and it stays the same ship.
 - **Recovery that asks.** The Recover button offers **To the hangar** (you pay the transport home, more the
   farther away it landed) or **Sell for scrap** (half of what it's worth where it landed). Cancel leaves it where it
-  is.
+  is. Kerbals on EVA and planted flags aren't hardware: recovering one is plain KSP recovery. Every recovery, and every
+  stage that comes home or is lost, also leaves a message in KSP's Messages app, like a finished contract. Launch clamps
+  left standing on the launch pad or runway go to the parts bin by themselves when you come back to the Space Center.
 - **Stage recovery.** Stages that fall out of range come home on their own if they would land safely, on
   parachutes or with a landing burn: to the parts bin, or to the hangar if it's the ship itself. Parachutes need a
   probe core or a kerbal aboard to open them. A landing burn needs a probe core with SAS or a pilot, engines strong

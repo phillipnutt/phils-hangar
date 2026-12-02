@@ -683,7 +683,7 @@ namespace PhilsReusabilitySuite
             foreach (ProtoVessel pv in inTheWay.Where(OnlyLaunchClamps).ToList())
             {
                 Log.Info("Clearing the launch clamps left on the " + (site == "Runway" ? "runway" : "launch pad") + " (" + pv.protoPartSnapshots.Count + " parts)");
-                ShipConstruction.RecoverVesselFromFlight(pv, HighLogic.CurrentGame.flightState, true);
+                RecoverClamps(pv);
                 inTheWay.Remove(pv);
             }
             if (inTheWay.Count > 0)
@@ -713,6 +713,58 @@ namespace PhilsReusabilitySuite
             Changed();
             Log.Info("Refuelled " + h.DisplayName + " for " + Pricing.Funds(fuel) + ", not refurbished (wear " + Core.Wear.Percent(h.Wear) + ")");
             return true;
+        }
+
+        /// <summary>
+        /// Recovers launch clamps the stock way, so their parts go to the parts bin (KSP's refund taken back, nothing for
+        /// transport from the pad), without a Recover-button message in the Messages app (S53 is for stages and ships).
+        /// </summary>
+        void RecoverClamps(ProtoVessel pv)
+        {
+            NoMessageFor = pv.persistentId;
+            try { ShipConstruction.RecoverVesselFromFlight(pv, HighLogic.CurrentGame.flightState, true); }
+            finally { NoMessageFor = 0; }
+        }
+
+        /// <summary>
+        /// S56 (Phil, 2026-12-01: "my game has stopped autorecovering the launch clamps from the launch pad"; StageRecovery did
+        /// it, and left the pack on 11-11): launch clamps left standing on the launch pad or runway are recovered automatically
+        /// when you come back to the Space Center, into the parts bin. Only ships made of nothing but clamps; no prompt; none
+        /// in KRASH simulations. One screen message. Returns how many parts it recovered.
+        /// </summary>
+        public int RecoverLeftoverClamps()
+        {
+            if (HighLogic.CurrentGame?.flightState == null || Krash.SimActive) return 0;
+            int parts = 0;
+            var where = new List<string>();
+            foreach (string site in new[] { "LaunchPad", "Runway" })
+                foreach (ProtoVessel pv in ShipConstruction.FindVesselsLandedAt(HighLogic.CurrentGame.flightState, site).Where(OnlyLaunchClamps).ToList())
+                {
+                    string name = site == "Runway" ? "runway" : "launch pad";
+                    Log.Info("Recovering the launch clamps left on the " + name + " (" + pv.protoPartSnapshots.Count + " parts)");
+                    parts += pv.protoPartSnapshots.Count;
+                    RecoverClamps(pv);
+                    if (!where.Contains(name)) where.Add(name);
+                }
+            if (parts > 0) Suite.Message("Launch clamps on the " + string.Join(" and the ", where.ToArray()) + " recovered: " + Suite.Parts(parts) + " to the parts bin", 6f);
+            return parts;
+        }
+
+        /// <summary>The Space Center scene loads: once every scenario has loaded (KSP's refund is paid through Funding), the
+        /// leftover launch clamps are recovered (S56).</summary>
+        void Start()
+        {
+            if (HighLogic.LoadedScene == GameScenes.SPACECENTER) StartCoroutine(ClampsWhenReady());
+        }
+
+        System.Collections.IEnumerator ClampsWhenReady()
+        {
+            for (int i = 0; i < 10; i++) yield return null;
+            float t0 = Time.realtimeSinceStartup;
+            while (HighLogic.CurrentGame != null && HighLogic.CurrentGame.Mode == Game.Modes.CAREER && Funding.Instance == null && Time.realtimeSinceStartup - t0 < 10) yield return null;
+            if (HighLogic.LoadedScene != GameScenes.SPACECENTER || Instance != this) yield break;
+            try { RecoverLeftoverClamps(); }
+            catch (Exception ex) { Log.Error("Recovering the launch clamps left on the pad failed: " + ex); }
         }
 
         static bool OnlyLaunchClamps(ProtoVessel pv) =>

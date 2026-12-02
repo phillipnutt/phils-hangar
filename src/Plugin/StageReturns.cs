@@ -449,7 +449,10 @@ namespace PhilsReusabilitySuite
             // KSP is part-way through deleting this vessel, so recover it without deleting anything ourselves:
             // announce the recovery (stock pays its refund, which the suite settles, returns the crew and credits
             // their science; PIP counts it), then take the crew off so the deletion doesn't kill them.
-            GameEvents.onVesselRecovered.Fire(pv, true);
+            // S53: this stage's message is left below, not as a Recover-button recovery's.
+            sc.NoMessageFor = pv.persistentId;
+            try { GameEvents.onVesselRecovered.Fire(pv, true); }
+            finally { sc.NoMessageFor = 0; }
             foreach (ProtoPartSnapshot ps in pv.protoPartSnapshots)
             {
                 foreach (ProtoCrewMember c in ps.protoModuleCrew.ToList()) ps.RemoveCrew(c);
@@ -472,14 +475,31 @@ namespace PhilsReusabilitySuite
             Outcomes.Add(text);
             Log.Info("Stage recovery: " + text + Parts(pv) + (prof.FromLiveParts ? "" : " (drag from default part sizes: it was never measured close by)"));
             Suite.Message(text, 8f);
+
+            // S53: the same in the Messages app, a line each for how it landed, the money and where it went.
+            bool hard = landing > Landing.SafeSpeed || tipped;
+            RecoveryMessages.Post(hard ? RecoveryMessages.Kind.Hard : RecoveryMessages.Kind.Whole, (h != null ? h.DisplayName : Name(v)) + (hard ? " came home hard" : " came home"), new[]
+            {
+                "Landed " + where + " at " + landing.ToString("0.0") + " m/s " + how + "." + (broke.Count > 0 ? " Lost " + broke.Count + (broke.Count == 1 ? " outer part." : " outer parts.") : ""),
+                money.Trim(),
+                h != null ? "In the hangar as " + h.DisplayName + ": now " + h.Flights + (h.Flights == 1 ? " flight" : " flights") + ", wear " + Core.Wear.Percent(h.Wear) + "."
+                          : "Its parts went to the parts bin: " + (sc.LastBinReason ?? "it isn't a ship") + "."
+            });
         }
 
         void Lost(Vessel v, string why)
         {
             string text = Name(v) + " was lost: it " + why + ".";
+            ProtoVessel pv = v.loaded ? v.BackupVessel() : v.protoVessel;
             Outcomes.Add(text);
-            Log.Info("Stage recovery: " + text + Parts(v.loaded ? v.BackupVessel() : v.protoVessel));
+            Log.Info("Stage recovery: " + text + Parts(pv));
             Suite.Message(text, 6f);
+            double km = pv != null ? RecoveryValue.DistanceKm(pv) : 0;
+            RecoveryMessages.Post(RecoveryMessages.Kind.Lost, Name(v) + " was lost", new[]
+            {
+                "It " + why + ".",
+                pv != null ? "It came down " + (km < 2 ? "at KSC" : Math.Round(km).ToString("N0") + " km from KSC") + ". Nothing came home." : "Nothing came home."
+            });
         }
 
         /// <summary>" [3 parts: HeatShield2, ...]" for the log, so a piece can be told apart from its neighbours.</summary>

@@ -29,7 +29,21 @@ namespace PhilsReusabilitySuite
         public static string ValueIn(ProtoPartSnapshot ps, string key) =>
             ps?.modules.FirstOrDefault(x => x.moduleName == Core.Craft.ModuleName)?.moduleValues?.GetValue(key);
 
-        public static bool Has(ProtoPartSnapshot ps) => ps != null && ps.modules.Any(x => x.moduleName == Core.Craft.ModuleName);
+        /// <summary>Hardware the suite keeps: a part with this module that isn't a kerbal or a planted flag (S19: a save from
+        /// before the fix still has the module on its kerbals and flags).</summary>
+        public static bool Has(ProtoPartSnapshot ps) => ps != null && ps.modules.Any(x => x.moduleName == Core.Craft.ModuleName) && IsHardware(ps.partName, ps.partInfo?.partPrefab);
+
+        /// <summary>S19: kerbals and planted flags aren't hardware, by name or by their KerbalEVA or FlagSite module.</summary>
+        public static bool IsHardware(string partName, Part prefab) =>
+            !Core.Hardware.IsKerbalOrFlag(partName) && (prefab == null || (prefab.FindModuleImplementing<KerbalEVA>() == null && prefab.FindModuleImplementing<FlagSite>() == null));
+
+        /// <summary>S19: whether recovering this ship involves any hardware (the Recover prompt is for those only).</summary>
+        public static bool HardwareIn(Vessel v)
+        {
+            if (v == null) return false;
+            if (v.loaded) return v.parts.Any(p => Of(p) != null && IsHardware(p.partInfo?.name, p.partInfo?.partPrefab));
+            return v.protoVessel != null && v.protoVessel.protoPartSnapshots.Any(Has);
+        }
 
         public override void OnCopy(PartModule fromModule)
         {
@@ -105,5 +119,9 @@ namespace PhilsReusabilitySuite
         /// <summary>Starts the in-game check that the VAB's landing check says what flight does (S51) and landing burns need 3 legs (S52) (test harness only).</summary>
         [KSPEvent(guiActive = false, guiActiveEditor = false)]
         public void PRSSelfTestS51() { SelfTestS51.Begin(); }
+
+        /// <summary>Starts the in-game check that recoveries leave messages in KSP's Messages app (S53) and kerbals and planted flags aren't hardware (S19) and leftover launch clamps are recovered (S56) (test harness only).</summary>
+        [KSPEvent(guiActive = false, guiActiveEditor = false)]
+        public void PRSSelfTestS53() { SelfTestS53.Begin(); }
     }
 }
